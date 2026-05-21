@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deep Space: Flappy Hover</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #050510;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+
+        h1 {
+            color: #ffffff;
+            text-shadow: 0 0 15px rgba(255, 255, 255, 0.8);
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+
+        #game-container {
+            position: relative;
+        }
+
+        canvas {
+            background: linear-gradient(to bottom, #090a0f 0%, #1b2735 100%);
+            border: 2px solid #89cff0;
+            border-radius: 8px;
+            box-shadow: 0 0 30px rgba(137, 207, 240, 0.3);
+            cursor: pointer;
+        }
+
+        .dashboard {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            width: 400px;
+            margin-top: 15px;
+        }
+
+        .stats-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .score-board {
+            font-size: 1.2rem;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 8px 15px;
+            border-radius: 8px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .high-score {
+            font-size: 0.9rem;
+            color: #89cff0;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        button {
+            background: linear-gradient(135deg, #00c6ff, #0072ff);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 1rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(0, 114, 255, 0.5);
+        }
+
+        button:disabled {
+            background: #333;
+            color: #777;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(10, 10, 20, 0.95);
+            padding: 30px;
+            border-radius: 12px;
+            border: 1px solid #ff4757;
+            box-shadow: 0 0 30px rgba(255, 71, 87, 0.4);
+            display: none;
+        }
+
+        #game-over h2 {
+            color: #ff4757;
+            margin-top: 0;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Flappy Hover</h1>
+    
+    <div id="game-container">
+        <canvas id="gameCanvas" width="400" height="500"></canvas>
+        
+        <div id="game-over">
+            <h2>Critical Hull Breach!</h2>
+            <p>Mission Score: <span id="finalScore">0</span></p>
+            <button onclick="resetGame()">Deploy New Ship</button>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <div class="stats-panel">
+            <div class="score-board">Score: <span id="scoreDisplay">0</span></div>
+            <div class="high-score">High Score: <span id="highScoreDisplay">0</span></div>
+        </div>
+        <button id="autoPilotBtn" onclick="toggleAutoPilot()" disabled>
+            Engage Auto-Pilot (Requires 5 Pts)
+        </button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const highScoreDisplay = document.getElementById('highScoreDisplay');
+        const gameOverScreen = document.getElementById('game-over');
+        const finalScore = document.getElementById('finalScore');
+        const autoPilotBtn = document.getElementById('autoPilotBtn');
+
+        // Game State Management
+        let frames = 0;
+        let score = 0;
+        let highScore = localStorage.getItem('spaceHighScore') || 0;
+        let gameState = 'START'; // Can be 'START', 'PLAYING', or 'GAMEOVER'
+        let autoPilotEnabled = false;
+
+        // Initialize High Score Display
+        highScoreDisplay.innerText = highScore;
+
+        // Starfield Background
+        const stars = [];
+        for(let i = 0; i < 70; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                radius: Math.random() * 1.5,
+                speed: Math.random() * 0.5 + 0.1
+            });
+        }
+
+        // Ship (The "Bird")
+        const ship = {
+            x: 60,
+            y: 250,
+            width: 35,
+            height: 20,
+            velocity: 0,
+            gravity: 0.25,
+            lift: -5.5,
+            
+            draw() {
+                // Rocket Thruster Flame
+                if (gameState === 'PLAYING') {
+                    ctx.fillStyle = (frames % 10 < 5) ? '#ffaa00' : '#ff3300';
+                    ctx.beginPath();
+                    ctx.moveTo(this.x, this.y + 5);
+                    ctx.lineTo(this.x - 20, this.y + 10);
+                    ctx.lineTo(this.x, this.y + 15);
+                    ctx.fill();
+                }
+
+                // White Rocket Body
+                ctx.fillStyle = '#ffffff';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#ffffff';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width, this.y + this.height / 2); // Nose
+                ctx.lineTo(this.x, this.y); // Top Tail
+                ctx.lineTo(this.x + 8, this.y + this.height / 2); // Engine Indent
+                ctx.lineTo(this.x, this.y + this.height); // Bottom Tail
+                ctx.fill();
+                ctx.shadowBlur = 0; // Reset shadow
+
+                // Little blue cockpit window
+                ctx.fillStyle = '#89cff0';
+                ctx.beginPath();
+                ctx.arc(this.x + 20, this.y + 10, 4, 0, Math.PI * 2);
+                ctx.fill();
+            },
+            
+            update() {
+                this.velocity += this.gravity;
+                this.y += this.velocity;
+
+                // Floor collision
+                if (this.y + this.height >= canvas.height) {
+                    this.y = canvas.height - this.height;
+                    triggerGameOver();
+                }
+                // Ceiling collision
+                if (this.y <= 0) {
+                    this.y = 0;
+                    this.velocity = 0;
+                }
+            },
+            
+            flap() {
+                this.velocity = this.lift;
+            }
+        };
+
+        // Obstacles (The "Baby Blue Pipes")
+        const obstacles = {
+            list: [],
+            width: 50,
+            gap: 140,
+            dx: 2.5,
+            
+            draw() {
+                ctx.fillStyle = '#89cff0'; // Baby Blue
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = '#89cff0';
+                
+                for (let i = 0; i < this.list.length; i++) {
+                    let obs = this.list[i];
+                    
+                    // Draw Top Pipe
+                    ctx.fillRect(obs.x, 0, this.width, obs.topHeight);
+                    // Add pipe cap for detail
+                    ctx.fillRect(obs.x - 5, obs.topHeight - 10, this.width + 10, 10);
+                    
+                    // Draw Bottom Pipe
+                    ctx.fillRect(obs.x, canvas.height - obs.bottomHeight, this.width, obs.bottomHeight);
+                    // Add pipe cap for detail
+                    ctx.fillRect(obs.x - 5, canvas.height - obs.bottomHeight, this.width + 10, 10);
+                }
+                ctx.shadowBlur = 0; // Reset shadow
+            },
+            
+            update() {
+                // Spawn new obstacles
+                if (frames % 110 === 0) {
+                    let topHeight = Math.max(50, Math.random() * (canvas.height - this.gap - 100));
+                    let bottomHeight = canvas.height - topHeight - this.gap;
+                    this.list.push({
+                        x: canvas.width,
+                        topHeight: topHeight,
+                        bottomHeight: bottomHeight,
+                        passed: false
+                    });
+                }
+
+                for (let i = 0; i < this.list.length; i++) {
+                    let obs = this.list[i];
+                    obs.x -= this.dx;
+
+                    // Collision detection (Forgiving hitbox)
+                    if (ship.x + 5 < obs.x + this.width &&
+                        ship.x + ship.width - 5 > obs.x &&
+                        (ship.y + 2 < obs.topHeight || ship.y + ship.height - 2 > canvas.height - obs.bottomHeight)) {
+                        triggerGameOver();
+                    }
+
+                    // Score calculation
+                    if (obs.x + this.width < ship.x && !obs.passed) {
+                        score++;
+                        scoreDisplay.innerText = score;
+                        obs.passed = true;
+                        
+                        // Check and update High Score in real-time
+                        if (score > highScore) {
+                            highScore = score;
+                            highScoreDisplay.innerText = highScore;
+                            localStorage.setItem('spaceHighScore', highScore);
+                        }
+                        
+                        // Unlock Auto-Pilot
+                        if (score === 5 && !autoPilotEnabled) {
+                            autoPilotBtn.disabled = false;
+                            autoPilotBtn.innerText = "Engage Auto-Pilot";
+                        }
+                    }
+
+                    // Remove off-screen obstacles
+                    if (obs.x + this.width < 0) {
+                        this.list.shift();
+                        i--;
+                    }
+                }
+            }
+        };
+
+        // User Inputs
+        function handleInput() {
+            if (gameState === 'START') {
+                gameState = 'PLAYING';
+                ship.flap();
+            } else if (gameState === 'PLAYING' && !autoPilotEnabled) {
+                ship.flap();
+            }
+        }
+
+        canvas.addEventListener('mousedown', handleInput);
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault(); // Stop page from scrolling
+                handleInput();
+            }
+        });
+
+        // Auto-Pilot Logic
+        function toggleAutoPilot() {
+            autoPilotEnabled = !autoPilotEnabled;
+            if (autoPilotEnabled) {
+                autoPilotBtn.innerText = "Auto-Pilot: ACTIVE";
+                autoPilotBtn.style.background = "#ff4757";
+            } else {
+                autoPilotBtn.innerText = "Engage Auto-Pilot";
+                autoPilotBtn.style.background = "linear-gradient(135deg, #00c6ff, #0072ff)";
+            }
+        }
+
+        function runAutoPilot() {
+            if (!autoPilotEnabled) return;
+            
+            let target = null;
+            for (let obs of obstacles.list) {
+                if (obs.x + obstacles.width > ship.x) {
+                    target = obs;
+                    break;
+                }
+            }
+
+            if (target) {
+                let safeZoneCenter = target.topHeight + (obstacles.gap / 2);
+                if (ship.y + ship.height > safeZoneCenter + 15) {
+                    ship.flap();
+                }
+            } else {
+                if (ship.y > canvas.height / 2) {
+                    ship.flap();
+                }
+            }
+        }
+
+        // Draw everything
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw Starfield Background
+            ctx.fillStyle = '#ffffff';
+            stars.forEach(star => {
+                ctx.globalAlpha = star.speed; // Twinkle effect based on speed
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Move stars to create space parallax effect
+                if (gameState === 'PLAYING') {
+                    star.x -= star.speed;
+                    if (star.x < 0) {
+                        star.x = canvas.width;
+                        star.y = Math.random() * canvas.height;
+                    }
+                }
+            });
+            ctx.globalAlpha = 1.0; // Reset alpha
+
+            ship.draw();
+            obstacles.draw();
+
+            // Draw "Click to Start" text
+            if (gameState === 'START') {
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 20px "Segoe UI"';
+                ctx.textAlign = 'center';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#00c6ff';
+                ctx.fillText('Click or Press Space to Launch', canvas.width / 2, canvas.height / 2 + 50);
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        // Update physics and logic
+        function update() {
+            if (gameState === 'PLAYING') {
+                ship.update();
+                obstacles.update();
+                runAutoPilot();
+                frames++;
+            }
+        }
+
+        // Main Game Loop
+        function loop() {
+            if (gameState !== 'GAMEOVER') {
+                update();
+                draw();
+                requestAnimationFrame(loop);
+            }
+        }
+
+        function triggerGameOver() {
+            gameState = 'GAMEOVER';
+            gameOverScreen.style.display = 'block';
+            finalScore.innerText = score;
+            
+            // Reset Auto-Pilot button visually
+            autoPilotEnabled = false;
+            autoPilotBtn.disabled = true;
+            autoPilotBtn.innerText = "Engage Auto-Pilot (Requires 5 Pts)";
+            autoPilotBtn.style.background = "linear-gradient(135deg, #00c6ff, #0072ff)";
+        }
+
+        function resetGame() {
+            ship.y = 250;
+            ship.velocity = 0;
+            obstacles.list = [];
+            score = 0;
+            frames = 0;
+            gameState = 'START';
+            scoreDisplay.innerText = score;
+            gameOverScreen.style.display = 'none';
+            loop(); // Restart the loop
+        }
+
+        // Initialize the first frame
+        loop();
+    </script>
+</body>
+</html>
